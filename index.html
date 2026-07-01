@@ -391,6 +391,65 @@ input, select, textarea { font-family: inherit; }
 .collapsible-body { display: none; padding: 12px 0; }
 .collapsible-body.open { display: block; }
 
+/* ─── Quick/Full form mode ───────────────────────────────────────────────── */
+.mode-toggle-bar { display: flex; gap: 8px; margin-bottom: 16px; }
+.mode-toggle-btn {
+  flex: 1; padding: 10px; border-radius: var(--r2);
+  border: 1px solid var(--border2); background: var(--bg3);
+  color: var(--t2); font-size: 13px; font-weight: 600; cursor: pointer;
+  transition: all .15s;
+}
+.mode-toggle-btn:hover { border-color: var(--accent-m); color: var(--t1); }
+.mode-toggle-btn.active {
+  background: var(--accent-d); border-color: var(--accent);
+  color: var(--accent2); box-shadow: var(--glow-sm);
+}
+.form-card.mode-quick .full-only { display: none !important; }
+.essentials-card {
+  background: var(--accent-d); border: 1px solid var(--accent-m);
+  border-radius: var(--r3); padding: 14px; margin-bottom: 16px;
+}
+.essentials-hint { font-size: 11px; color: var(--t3); margin-bottom: 10px; }
+.essentials-score-row { margin-top: 8px; }
+
+/* ─── Recently tuned settings chips ──────────────────────────────────────── */
+.recent-settings-bar { margin-bottom: 14px; }
+.recent-settings-label { font-size: 11px; color: var(--t3); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+.recent-settings-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.recent-setting-chip {
+  padding: 6px 12px; border-radius: 99px; font-size: 12px; font-weight: 500;
+  border: 1px solid var(--border2); background: var(--bg3); color: var(--t2);
+  cursor: pointer; transition: all .15s;
+}
+.recent-setting-chip:hover { border-color: var(--accent-m); color: var(--t1); }
+.recent-setting-chip.active { background: var(--accent-d); border-color: var(--accent); color: var(--accent2); }
+
+/* ─── Onboarding card ─────────────────────────────────────────────────────── */
+.onboarding-card {
+  background: linear-gradient(135deg, rgba(0,180,200,.1), var(--card));
+  border: 1px solid var(--accent-m); border-radius: var(--r3);
+  padding: 18px; margin-bottom: 18px; position: relative;
+}
+.onboarding-title { font-size: 15px; font-weight: 800; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+.onboarding-list { font-size: 13px; color: var(--t2); line-height: 1.7; margin: 0 0 12px; padding-left: 0; list-style: none; }
+.onboarding-list li { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 4px; }
+.onboarding-dismiss { position: absolute; top: 14px; right: 14px; background: none; border: none; color: var(--t3); cursor: pointer; font-size: 14px; }
+.onboarding-dismiss:hover { color: var(--t1); }
+
+/* ─── Achievement teaser ──────────────────────────────────────────────────── */
+.achv-teaser {
+  display: flex; align-items: center; justify-content: space-between;
+  background: var(--card); border: 1px solid var(--border2);
+  border-radius: var(--r2); padding: 10px 14px; margin-bottom: 16px;
+  cursor: pointer; transition: all .15s;
+}
+.achv-teaser:hover { border-color: var(--purple); box-shadow: 0 0 12px rgba(168,85,247,.15); }
+.achv-teaser-text { font-size: 13px; color: var(--t2); font-weight: 500; }
+.achv-teaser-text strong { color: var(--purple); }
+.achv-teaser-bar { width: 90px; height: 5px; border-radius: 3px; background: var(--bg4); overflow: hidden; margin-left: 12px; }
+.achv-teaser-fill { height: 100%; background: linear-gradient(90deg,var(--purple),#c084fc); }
+.achv-teaser-right { display: flex; align-items: center; gap: 10px; }
+
 /* Photo upload */
 .photo-upload-area {
   border: 2px dashed var(--border2); border-radius: var(--r2);
@@ -1171,6 +1230,8 @@ let state = {
   pendingPhotos: [],   // { id, dataUrl, caption, sizeKB }
   comparisons: 0,
   exports: 0,
+  formMode: 'quick',           // 'quick' | 'full' — new-experiment form density
+  onboardingDismissed: false,
 };
 
 // ─── Boot ─────────────────────────────────────────────────────────────────────
@@ -1181,6 +1242,7 @@ async function boot() {
   state.unlockedAchievements = (await DB.settings.get('achievements')) || [];
   state.comparisons   = (await DB.settings.get('comparisons')) || 0;
   state.exports       = (await DB.settings.get('exports')) || 0;
+  state.onboardingDismissed = (await DB.settings.get('onboardingDismissed')) || false;
   applyTheme(state.theme);
 
   const seedLoaded = await DB.settings.get('seedLoaded');
@@ -1403,8 +1465,32 @@ function navigate(screen, opts={}) {
 function renderDashboard() {
   const s = state.stats;
   const recent = [...state.experiments].sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt)).slice(0,5);
+  const achvUnlocked = state.unlockedAchievements.length;
+  const achvTotal = ACHIEVEMENTS.length;
+
+  const onboardingHTML = !state.onboardingDismissed ? `
+    <div class="onboarding-card">
+      <button class="onboarding-dismiss" onclick="dismissOnboarding()">✕ Got it</button>
+      <div class="onboarding-title">👋 New here? Quick orientation</div>
+      <ul class="onboarding-list">
+        <li>⚡ <span><strong>Quick Log</strong> — logging a print takes 15 seconds: title, material, status, one quality score. Everything else defaults automatically.</span></li>
+        <li>📋 <span><strong>Full Log</strong> — switch modes anytime to record settings changed, detailed scores, and photos for prints you want to dig into.</span></li>
+        <li>⭐ <span><strong>Baseline</strong> — mark a print "Baseline" when it's your known-good reference profile, so future comparisons have something solid to measure against.</span></li>
+        <li>🏆 <span>Logging prints earns XP and unlocks achievements — check the Achievements tab any time.</span></li>
+      </ul>
+    </div>` : '';
+
+  const achvTeaserHTML = `
+    <div class="achv-teaser" onclick="navigate('achievements')">
+      <div class="achv-teaser-text">🏆 <strong>${achvUnlocked}/${achvTotal}</strong> achievements unlocked</div>
+      <div class="achv-teaser-right">
+        <div class="achv-teaser-bar"><div class="achv-teaser-fill" style="width:${Math.round(achvUnlocked/achvTotal*100)}%"></div></div>
+        <span class="link">View all →</span>
+      </div>
+    </div>`;
 
   document.getElementById('screen-dashboard').innerHTML = `
+    ${onboardingHTML}
     <div class="dash-header">
       <div class="dash-hero-row">
         <div class="dash-hero-text">
@@ -1434,6 +1520,8 @@ function renderDashboard() {
         </button>
       </div>
     </div>
+
+    ${achvTeaserHTML}
 
     <div class="stat-row grid-4">
       <div class="stat-card"><div class="stat-num" style="color:var(--accent)">${s.total}</div><div class="stat-lbl">Experiments</div></div>
@@ -1755,9 +1843,11 @@ async function renderNewExperimentForm(editId = null) {
   if (editId) {
     existing = await DB.experiments.getById(editId);
     state.editingId = editId;
+    state.formMode = 'full';
   } else {
     state.editingId = null;
     state.pendingPhotos = [];
+    if (!state.formMode) state.formMode = 'quick';
   }
 
   const e = existing || {};
@@ -1766,6 +1856,8 @@ async function renderNewExperimentForm(editId = null) {
   const res = e.result    || {};
   const sc  = e.scores    || {};
   const nt  = e.notes     || {};
+  // For new entries, fall back to whatever was used last time before hardcoded defaults
+  const lu = editId ? {} : ((await DB.settings.get('lastUsedDefaults')) || {});
 
   const screen = document.getElementById('screen-new-experiment');
 
@@ -1795,7 +1887,29 @@ async function renderNewExperimentForm(editId = null) {
       </div>
     </div>`).join('');
 
-  const scoresHTML = SCORE_KEYS.map(({ key, label, emoji }) => `
+  // Recently tuned settings (from last 10 experiments) — quick-tap shortcuts
+  const recentSettingsFreq = {};
+  [...state.experiments].sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt)).slice(0,10)
+    .forEach(exp => (exp.settingsChanged||[]).forEach(s => {
+      const k = s.category + '|||' + s.setting;
+      recentSettingsFreq[k] = (recentSettingsFreq[k]||0) + 1;
+    }));
+  const recentSettingsTop = Object.entries(recentSettingsFreq)
+    .sort((a,b) => b[1]-a[1]).slice(0,8)
+    .map(([k]) => { const [category,setting] = k.split('|||'); return { category, setting }; });
+  const recentChipsHTML = recentSettingsTop.length ? `
+    <div class="recent-settings-bar">
+      <div class="recent-settings-label">⚡ Recently tuned — tap to flag</div>
+      <div class="recent-settings-chips">
+        ${recentSettingsTop.map(r => {
+          const slug = slugify(r.category+'-'+r.setting);
+          const isChecked = (e.settingsChanged||[]).some(s=>s.category===r.category && s.setting===r.setting);
+          return `<button type="button" class="recent-setting-chip ${isChecked?'active':''}" data-slug="${slug}" onclick="applyQuickSetting('${esc(r.category)}','${esc(r.setting)}')">${esc(r.setting)}</button>`;
+        }).join('')}
+      </div>
+    </div>` : '';
+
+  const scoresHTML = SCORE_KEYS.filter(({key}) => key !== 'overallQuality').map(({ key, label, emoji }) => `
     <div class="score-row">
       <div class="score-row-label">${emoji} ${label}</div>
       <div class="score-slider-wrap">
@@ -1805,26 +1919,60 @@ async function renderNewExperimentForm(editId = null) {
       </div>
     </div>`).join('');
 
+  const overallQ = SCORE_KEYS.find(k => k.key === 'overallQuality');
+  const essentialScoreHTML = `
+    <div class="score-row essentials-score-row">
+      <div class="score-row-label">${overallQ.emoji} ${overallQ.label}</div>
+      <div class="score-slider-wrap">
+        <input type="range" class="score-slider" min="1" max="10" value="${sc.overallQuality||5}"
+          id="score-overallQuality" oninput="document.getElementById('sv-overallQuality').textContent=this.value; updateSliderColor(this)">
+        <span class="score-value" id="sv-overallQuality">${sc.overallQuality||5}</span>
+      </div>
+    </div>`;
+
   screen.innerHTML = `
     <div class="section-header">
       <div><div class="section-title">${editId ? '✏️ Edit Experiment' : '🚀 New Experiment'}</div></div>
       <button class="btn btn-sm btn-ghost" onclick="navigate('experiments')">✕ Cancel</button>
     </div>
 
-    <div class="form-card">
+    <div class="mode-toggle-bar">
+      <button class="mode-toggle-btn ${state.formMode==='quick'?'active':''}" id="mode-btn-quick" onclick="setFormMode('quick')">⚡ Quick Log</button>
+      <button class="mode-toggle-btn ${state.formMode==='full'?'active':''}" id="mode-btn-full" onclick="setFormMode('full')">📋 Full Log</button>
+    </div>
+
+    <div class="essentials-card">
+      <div class="essentials-hint">The essentials — everything else defaults automatically and can be filled in under Full Log.</div>
+      <div class="form-group"><label class="form-label">Experiment Title *</label>
+        <input class="form-input" id="f-title" placeholder="e.g. Tree Support Test v2 — PETG" value="${esc(e.title||'')}"></div>
+      <div class="grid-2">
+        <div class="form-group"><label class="form-label">Material</label>
+          <select class="form-select" id="f-material">
+            ${['PLA','PLA+','PETG','TPU','ABS','ASA','Nylon','PC','Carbon Fiber Blend','Support Material','Other'].map(m=>`<option ${(fil.material||lu.material||'PLA')===m?'selected':''}>${m}</option>`).join('')}
+          </select></div>
+        <div class="form-group"><label class="form-label">Result Status</label>
+          <select class="form-select" id="f-status">
+            ${['success','partial success','failed','cancelled'].map(s=>`<option ${(res.status||'success')===s?'selected':''}>${s}</option>`).join('')}
+          </select></div>
+      </div>
+      <div class="score-grid">${essentialScoreHTML}</div>
+      <div class="form-group" style="margin-top:8px"><label class="form-label">📝 Quick Note</label>
+        <textarea class="form-textarea" id="f-general" placeholder="Anything worth remembering about this print…">${esc(nt.general||'')}</textarea></div>
+    </div>
+
+    <div class="form-card ${state.formMode==='quick'?'mode-quick':''}">
       <!-- ── Meta ── -->
+      <div class="full-only">
       <button class="collapsible-toggle open" onclick="toggleCollapse(this)">
         <span>📋 Basic Info</span><span class="collapsible-arrow">▾</span>
       </button>
       <div class="collapsible-body open">
-        <div class="form-group"><label class="form-label">Experiment Title *</label>
-          <input class="form-input" id="f-title" placeholder="e.g. Tree Support Test v2 — PETG" value="${esc(e.title||'')}"></div>
         <div class="grid-2">
           <div class="form-group"><label class="form-label">Date/Time</label>
             <input class="form-input" type="datetime-local" id="f-datetime" value="${(e.createdAt||new Date().toISOString()).slice(0,16)}"></div>
           <div class="form-group"><label class="form-label">Printer Model</label>
             <select class="form-select" id="f-printer">
-              ${['Bambu Lab X2D','Bambu Lab X1C','Bambu Lab X1E','Bambu Lab P1S','Bambu Lab P1P','Bambu Lab A1','Bambu Lab A1 Mini'].map(p=>`<option ${(e.printerModel||X2D_DEFAULTS.printerModel)===p?'selected':''}>${p}</option>`).join('')}
+              ${['Bambu Lab X2D','Bambu Lab X1C','Bambu Lab X1E','Bambu Lab P1S','Bambu Lab P1P','Bambu Lab A1','Bambu Lab A1 Mini'].map(p=>`<option ${(e.printerModel||lu.printerModel||X2D_DEFAULTS.printerModel)===p?'selected':''}>${p}</option>`).join('')}
             </select></div>
         </div>
         <div class="grid-2">
@@ -1842,7 +1990,7 @@ async function renderNewExperimentForm(editId = null) {
                 '0.12mm Fine @X2D 0.6 nozzle','0.16mm Optimal @X2D 0.6 nozzle','0.20mm Standard @X2D 0.6 nozzle','0.30mm Draft @X2D 0.6 nozzle','0.40mm Draft @X2D 0.6 nozzle',
                 '0.20mm Standard @X2D 0.8 nozzle','0.30mm Standard @X2D 0.8 nozzle','0.40mm Draft @X2D 0.8 nozzle','0.60mm Thick @X2D 0.8 nozzle',
                 'Custom / Other',
-              ].map(p=>`<option ${(e.bambuStudioProfile||X2D_DEFAULTS.bambuStudioProfile)===p?'selected':''}>${p}</option>`).join('')}
+              ].map(p=>`<option ${(e.bambuStudioProfile||lu.bambuStudioProfile||X2D_DEFAULTS.bambuStudioProfile)===p?'selected':''}>${p}</option>`).join('')}
             </select></div>
           <div class="form-group"><label class="form-label">Model Name</label>
             <input class="form-input" id="f-modelname" placeholder="e.g. Phone Stand v3" value="${esc(e.modelName||'')}"></div>
@@ -1852,8 +2000,10 @@ async function renderNewExperimentForm(editId = null) {
             ${['functional part','miniature','display object','support test','tolerance test','surface-finish test','overhang test','bridging test','speed test','material test','other'].map(t=>`<option ${(e.modelType||'functional part')===t?'selected':''}>${t}</option>`).join('')}
           </select></div>
       </div>
+      </div>
 
       <!-- ── Filament ── -->
+      <div class="full-only">
       <button class="collapsible-toggle" onclick="toggleCollapse(this)">
         <span>🧵 Filament</span><span class="collapsible-arrow">▾</span>
       </button>
@@ -1866,14 +2016,8 @@ async function renderNewExperimentForm(editId = null) {
                 'Sunlu','Fiberlogy','3DXTech','ColorFabb','Protopasta','Push Plastic',
                 'Filamentum','BASF Ultrafuse','Fiberon','MatterHackers','FormFutura',
                 'Atomic Filament','Amazon Basics','Inland','Generic / Other',
-              ].map(b=>`<option ${(fil.brand||'Bambu Lab')===b?'selected':''}>${b}</option>`).join('')}
+              ].map(b=>`<option ${(fil.brand||lu.brand||'Bambu Lab')===b?'selected':''}>${b}</option>`).join('')}
             </select></div>
-          <div class="form-group"><label class="form-label">Material</label>
-            <select class="form-select" id="f-material">
-              ${['PLA','PLA+','PETG','TPU','ABS','ASA','Nylon','PC','Carbon Fiber Blend','Support Material','Other'].map(m=>`<option ${(fil.material||'PLA')===m?'selected':''}>${m}</option>`).join('')}
-            </select></div>
-        </div>
-        <div class="grid-2">
           <div class="form-group"><label class="form-label">Color</label>
             <input class="form-input" id="f-color" list="color-list" placeholder="e.g. Bambu Matte Black" value="${esc(fil.color||'')}">
             <datalist id="color-list">
@@ -1887,14 +2031,16 @@ async function renderNewExperimentForm(editId = null) {
                 'Glow in the Dark','Carbon Fiber','Custom',
               ].map(c=>`<option value="${c}">`).join('')}
             </datalist></div>
-          <div class="form-group"><label class="form-label">Condition</label>
-            <select class="form-select" id="f-condition">
-              ${['new','dry','questionable','wet/stringy','unknown'].map(c=>`<option ${(fil.condition||'new')===c?'selected':''}>${c}</option>`).join('')}
-            </select></div>
         </div>
+        <div class="form-group"><label class="form-label">Condition</label>
+          <select class="form-select" id="f-condition">
+            ${['new','dry','questionable','wet/stringy','unknown'].map(c=>`<option ${(fil.condition||'new')===c?'selected':''}>${c}</option>`).join('')}
+          </select></div>
+      </div>
       </div>
 
       <!-- ── Hardware ── -->
+      <div class="full-only">
       <button class="collapsible-toggle" onclick="toggleCollapse(this)">
         <span>⚙️ Hardware Setup</span><span class="collapsible-arrow">▾</span>
       </button>
@@ -1902,17 +2048,17 @@ async function renderNewExperimentForm(editId = null) {
         <div class="grid-2">
           <div class="form-group"><label class="form-label">Nozzle Size</label>
             <select class="form-select" id="f-nozzle">
-              ${['0.2 mm','0.4 mm','0.6 mm','0.8 mm','other'].map(n=>`<option ${(hw.nozzleSize||X2D_DEFAULTS.nozzleSize)===n?'selected':''}>${n}</option>`).join('')}
+              ${['0.2 mm','0.4 mm','0.6 mm','0.8 mm','other'].map(n=>`<option ${(hw.nozzleSize||lu.nozzleSize||X2D_DEFAULTS.nozzleSize)===n?'selected':''}>${n}</option>`).join('')}
             </select></div>
           <div class="form-group"><label class="form-label">Build Plate</label>
             <select class="form-select" id="f-plate">
-              ${['Textured PEI Plate','Smooth PEI Plate','Engineering Plate','High-Temp Plate','Cool Plate'].map(p=>`<option ${(hw.buildPlate||X2D_DEFAULTS.buildPlate)===p?'selected':''}>${p}</option>`).join('')}
+              ${['Textured PEI Plate','Smooth PEI Plate','Engineering Plate','High-Temp Plate','Cool Plate'].map(p=>`<option ${(hw.buildPlate||lu.buildPlate||X2D_DEFAULTS.buildPlate)===p?'selected':''}>${p}</option>`).join('')}
             </select></div>
         </div>
         <div class="grid-2">
           <div class="form-group"><label class="form-label">Bed Adhesive</label>
             <select class="form-select" id="f-adhesive">
-              ${['none','glue stick','liquid glue','hairspray','tape','Magigoo','other'].map(a=>`<option ${(hw.bedAdhesive||'none')===a?'selected':''}>${a}</option>`).join('')}
+              ${['none','glue stick','liquid glue','hairspray','tape','Magigoo','other'].map(a=>`<option ${(hw.bedAdhesive||lu.bedAdhesive||'none')===a?'selected':''}>${a}</option>`).join('')}
             </select></div>
           <div class="form-group"><label class="form-label" style="margin-bottom:10px">Options</label>
             <label class="checkbox-wrap"><input type="checkbox" id="f-ams" ${hw.amsUsed??true?'checked':''}> AMS Used</label>
@@ -1929,22 +2075,18 @@ async function renderNewExperimentForm(editId = null) {
             <input class="form-input" id="f-weight" placeholder="45g" value="${esc(e.printWeight||'')}"></div>
         </div>
       </div>
+      </div>
 
       <!-- ── Result ── -->
+      <div class="full-only">
       <button class="collapsible-toggle" onclick="toggleCollapse(this)">
-        <span>🎯 Result</span><span class="collapsible-arrow">▾</span>
+        <span>🎯 Result Details</span><span class="collapsible-arrow">▾</span>
       </button>
       <div class="collapsible-body">
-        <div class="grid-2">
-          <div class="form-group"><label class="form-label">Result Status</label>
-            <select class="form-select" id="f-status">
-              ${['success','partial success','failed','cancelled'].map(s=>`<option ${(res.status||'success')===s?'selected':''}>${s}</option>`).join('')}
-            </select></div>
-          <div class="form-group"><label class="form-label">Failure Type</label>
-            <select class="form-select" id="f-failtype">
-              ${['none','bed adhesion','spaghetti','clog','under-extrusion','over-extrusion','warping','layer shift','poor supports','stringing','rough surface','dimensional inaccuracy','other'].map(f=>`<option ${(res.failureType||'none')===f?'selected':''}>${f}</option>`).join('')}
-            </select></div>
-        </div>
+        <div class="form-group"><label class="form-label">Failure Type</label>
+          <select class="form-select" id="f-failtype">
+            ${['none','bed adhesion','spaghetti','clog','under-extrusion','over-extrusion','warping','layer shift','poor supports','stringing','rough surface','dimensional inaccuracy','other'].map(f=>`<option ${(res.failureType||'none')===f?'selected':''}>${f}</option>`).join('')}
+          </select></div>
         <label class="checkbox-wrap" style="margin-top:4px">
           <input type="checkbox" id="f-baseline" ${e.isBaseline?'checked':''}> Mark as Baseline Profile
         </label>
@@ -1953,22 +2095,28 @@ async function renderNewExperimentForm(editId = null) {
           <input class="form-input" id="f-baselinename" placeholder="e.g. PLA 0.4mm Default" value="${esc(e.baselineName||'')}">
         </div>
       </div>
+      </div>
 
       <!-- ── Settings Changed ── -->
+      <div class="full-only">
       <button class="collapsible-toggle" onclick="toggleCollapse(this)">
         <span>🔧 What Settings Did I Change?</span><span class="collapsible-arrow">▾</span>
       </button>
-      <div class="collapsible-body">${settingsHTML}</div>
+      <div class="collapsible-body">${recentChipsHTML}${settingsHTML}</div>
+      </div>
 
       <!-- ── Scores ── -->
+      <div class="full-only">
       <button class="collapsible-toggle" onclick="toggleCollapse(this)">
-        <span>⭐ Score the Result</span><span class="collapsible-arrow">▾</span>
+        <span>⭐ Score the Result (detailed)</span><span class="collapsible-arrow">▾</span>
       </button>
       <div class="collapsible-body">
         <div class="score-grid">${scoresHTML}</div>
       </div>
+      </div>
 
       <!-- ── Notes ── -->
+      <div class="full-only">
       <button class="collapsible-toggle" onclick="toggleCollapse(this)">
         <span>📝 Notes & Reflections</span><span class="collapsible-arrow">▾</span>
       </button>
@@ -1981,13 +2129,13 @@ async function renderNewExperimentForm(editId = null) {
           <textarea class="form-textarea" id="f-surprise" placeholder="Unexpected results?">${esc(nt.surprises||'')}</textarea></div>
         <div class="form-group"><label class="form-label">🔬 What should I test next?</label>
           <textarea class="form-textarea" id="f-next" placeholder="Next experiment idea…">${esc(nt.testNext||'')}</textarea></div>
-        <div class="form-group"><label class="form-label">📋 General Notes</label>
-          <textarea class="form-textarea" id="f-general" style="min-height:100px" placeholder="Anything else worth noting…">${esc(nt.general||'')}</textarea></div>
         <div class="form-group"><label class="form-label">🏷️ Tags (comma-separated)</label>
           <input class="form-input" id="f-tags" placeholder="pla, support, miniature, detail" value="${(e.tags||[]).join(', ')}"></div>
       </div>
+      </div>
 
       <!-- ── Photos ── -->
+      <div class="full-only">
       <button class="collapsible-toggle" onclick="toggleCollapse(this)">
         <span>📸 Photos</span><span class="collapsible-arrow">▾</span>
       </button>
@@ -1999,6 +2147,7 @@ async function renderNewExperimentForm(editId = null) {
         </div>
         <input type="file" id="photo-input" accept="image/*" multiple capture="environment" style="display:none" onchange="handlePhotoUpload(event)">
         <div class="photo-grid" id="photo-preview-grid"></div>
+      </div>
       </div>
 
       <div class="form-save-bar">
@@ -2026,6 +2175,38 @@ async function renderNewExperimentForm(editId = null) {
     renderPhotoPreviews();
   }
 }
+
+window.setFormMode = function(mode) {
+  state.formMode = mode;
+  document.querySelector('.form-card')?.classList.toggle('mode-quick', mode === 'quick');
+  document.getElementById('mode-btn-quick')?.classList.toggle('active', mode === 'quick');
+  document.getElementById('mode-btn-full')?.classList.toggle('active', mode === 'full');
+};
+
+window.applyQuickSetting = function(cat, setting) {
+  const slug = slugify(cat + '-' + setting);
+  const chk = document.getElementById('chk-' + slug);
+  if (!chk) return;
+  chk.checked = !chk.checked;
+  window.toggleSettingRow(slug);
+  document.querySelectorAll(`.recent-setting-chip[data-slug="${slug}"]`).forEach(c => c.classList.toggle('active', chk.checked));
+  if (chk.checked) {
+    const catEl = chk.closest('.settings-category');
+    const toggle = catEl?.querySelector('.collapsible-toggle');
+    const body = catEl?.querySelector('.collapsible-body');
+    if (toggle && body && !body.classList.contains('open')) {
+      toggle.classList.add('open');
+      body.classList.add('open');
+    }
+    try { document.getElementById('sr-' + slug)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch {}
+  }
+};
+
+window.dismissOnboarding = async function() {
+  state.onboardingDismissed = true;
+  await DB.settings.set('onboardingDismissed', true);
+  renderDashboard();
+};
 
 window.toggleCollapse = function(btn) {
   const body = btn.nextElementSibling;
@@ -2155,6 +2336,15 @@ async function saveExperiment() {
   }
 
   await DB.experiments.save(record);
+  await DB.settings.set('lastUsedDefaults', {
+    printerModel: record.printerModel,
+    bambuStudioProfile: record.bambuStudioProfile,
+    brand: record.filament.brand,
+    material: record.filament.material,
+    nozzleSize: record.hardware.nozzleSize,
+    buildPlate: record.hardware.buildPlate,
+    bedAdhesive: record.hardware.bedAdhesive,
+  });
   await refreshState();
 
   // XP awards
